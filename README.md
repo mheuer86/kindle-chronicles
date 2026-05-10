@@ -6,13 +6,13 @@ Build a weekly Kindle periodical from Readwise Reader articles tagged for Kindle
 
 ## Current Sending Requirement
 
-The build pipeline is local, but MVP delivery currently depends on Codex with the
-Gmail plugin/connector enabled. Codex sends the generated EPUB attachment to the
-configured Kindle address.
+The build pipeline is local, but MVP delivery currently depends on the host agent
+having a Gmail tool/connector/MCP enabled. The agent sends the generated EPUB
+attachment to the configured Kindle address.
 
-Standalone sending outside Codex is not implemented yet. The intended next step
+Standalone sending outside the host agent is not implemented yet. The intended next step
 is an SMTP or Gmail API sender so the whole flow can run from cron, launchd, or
-another scheduler without Codex.
+another scheduler without an agent session.
 
 ## MVP Flow
 
@@ -20,7 +20,7 @@ another scheduler without Codex.
 2. Normalize article metadata and readable text.
 3. Group articles into simple sections.
 4. Build a reflowable EPUB with a generated title-image cover, intro, global TOC, linked section TOCs, and article pages.
-5. Send the EPUB to Kindle from Codex via the configured Gmail connector.
+5. Send the EPUB to Kindle via a host-provided Gmail tool/connector/MCP.
 
 ## Local Config
 
@@ -42,6 +42,7 @@ npm run dry-run
 npm run build:mvp
 npm run build:mvp -- --limit 5
 npm run build:mvp -- --from-edition runs/<timestamp>/edition.json
+npm run validate -- --run runs/<timestamp>
 npm run show:config
 npm run mark:processed -- --run runs/<timestamp>
 npm run mark:processed -- --run runs/<timestamp> --apply
@@ -51,15 +52,16 @@ Output is written to `runs/<timestamp>/`.
 
 The MVP does not mark Readwise articles as processed yet.
 
-For Codex-assisted curation, run `npm run dry-run`, let Codex edit the generated
-`edition.json`, then rebuild with `--from-edition`.
+For agent-assisted curation, run `npm run dry-run`, let the agent edit the
+generated `edition.json`, then rebuild with `--from-edition`. See
+[docs/edition-schema.md](docs/edition-schema.md).
 
 `mark:processed` is dry-run by default. It only calls Readwise when `--apply` is
-present. Sending is currently performed by Codex's Gmail connector, not by an
+present. Sending is currently performed by the host Gmail tool, not by an
 included SMTP script.
 
 ## Skill Packaging
 
-This repository is also a Codex skill. The root [SKILL.md](SKILL.md) describes
+This repository is also an agent skill. The root [SKILL.md](SKILL.md) describes
 the operator workflow, while `scripts/` contains the deterministic build and
 Readwise update mechanics.

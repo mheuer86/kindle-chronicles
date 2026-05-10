@@ -1,6 +1,6 @@
 ---
 name: kindle-chronicles
-description: Builds and sends personalized Kindle periodical EPUBs from Readwise Reader tags using bundled scripts and the Gmail connector. Use when the user asks to run Kindle Chronicles, build or send a Readwise-to-Kindle edition, make a weekly Kindle issue, or mark Kindle articles processed.
+description: Builds, curates, validates, and sends personalized Kindle periodical EPUBs from Readwise Reader tags using bundled scripts and a host-provided Gmail tool. Use when the user asks to run Kindle Chronicles, build/send/curate a Readwise-to-Kindle edition, make a weekly Kindle issue, or mark Kindle articles processed.
 ---
 
 # Kindle Chronicles
@@ -18,23 +18,24 @@ inputs, and processed-tag updates. The skill orchestrates the safe workflow.
   `KINDLE_EMAIL`, and `GMAIL_SENDER`.
 - `READWISE_QUEUE_TAG` should usually be `tokindle`, even if Reader displays
   the tag as `toKindle`.
-- Gmail plugin/connector must be enabled in Codex for MVP sending.
-- Standalone SMTP/Gmail API sending outside Codex is future work.
+- A host-provided Gmail tool/connector/MCP must be available for MVP sending.
+- Standalone SMTP/Gmail API sending outside the host agent is future work.
 
-## Build And Send Workflow
+## Build and Send Workflow
 
-1. Run `npm run show:config` and confirm the required config is present.
-2. Run `npm run build:mvp` to fetch the current queue and build an EPUB.
-3. Capture `runDir`, `epubPath`, `articleCount`, `totalMinutes`, and sections
-   from the command output.
-4. Validate the EPUB:
-   - `unzip -t <epubPath>`
-   - `xmllint --noout <runDir>/epub-staging/META-INF/container.xml`
-   - `xmllint --noout <runDir>/epub-staging/OEBPS/content.opf`
-   - `xmllint --noout <runDir>/epub-staging/OEBPS/nav.xhtml`
-   - `xmllint --noout <runDir>/epub-staging/OEBPS/text/*.xhtml`
-5. Send the EPUB with the Codex Gmail connector to `KINDLE_EMAIL`.
-6. Report the Gmail message ID and do not mark Readwise processed yet.
+1. **Config:** Run `npm run show:config`; it masks emails and confirms required config.
+2. **Build:** Run `npm run build:mvp`. It prints JSON containing `runDir`, `epubPath`,
+   `articleCount`, `totalMinutes`, and `sections`.
+3. **Validate:** Run `npm run validate -- --run <runDir>`.
+4. **Send:** If a Gmail tool is available, send `epubPath` to `KINDLE_EMAIL`. If no
+   mail tool is available, stop and give the user `epubPath`.
+5. **Report:** Include the output contract below. Do not mark Readwise processed yet.
+
+Build output shape:
+
+```json
+{"runDir":"runs/...","epubPath":"runs/.../kindle-chronicles-ww19-2026.epub","articleCount":27,"totalMinutes":288,"sections":[]}
+```
 
 ## Processed Marking Workflow
 
@@ -47,16 +48,30 @@ Only run this after the user confirms the edition landed correctly.
 
 ## Curation Workflow
 
-For Codex-assisted categorization:
+For agent-assisted categorization:
 
 1. Run `npm run dry-run`.
 2. Edit the generated `<runDir>/edition.json` sections, article order, and intro.
+   Follow [docs/edition-schema.md](docs/edition-schema.md).
 3. Rebuild with `npm run build:mvp -- --from-edition <runDir>/edition.json`.
 4. Continue with validation and sending.
+
+## Failure Modes
+
+- Empty queue: abort; do not send an empty issue.
+- Validation failure: abort send and do not mark processed.
+- Send failure: report the error and preserve `runDir` for retry.
+- User says Kindle did not receive it: do not mark processed; offer to resend from the same `runDir`.
+
+## Output Contract
+
+Report: edition title, article count, total minutes, `runDir`, and either the
+Gmail message ID if sent or the EPUB path if not sent.
 
 ## Safety Rules
 
 - Never print `READWISE_TOKEN`.
+- Read config via `npm run show:config`; never `cat .env`.
 - Avoid printing full email addresses; use `npm run show:config` for masked config.
 - Never commit `.env` or `runs/`.
 - Never mark processed before successful delivery and user confirmation.

@@ -633,6 +633,10 @@ async function main() {
   await fs.mkdir(runDir, { recursive: true });
 
   const rawArticles = await fetchReadwiseArticles({ token, tag, limit: args.limit });
+  if (rawArticles.length === 0) {
+    throw new Error(`No Readwise articles found for tag "${tag}". Refusing to build an empty issue.`);
+  }
+
   const articles = rawArticles.map(normalizeArticle);
   const edition = createEdition(articles);
 

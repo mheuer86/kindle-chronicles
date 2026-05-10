@@ -26,7 +26,7 @@ shaping: true
 |------|-----------|:----:|
 | A1 | Readwise fetcher calls Reader API document list with `tag=tokindle`, `category=article`, pagination, and HTML content fields; writes a candidate article set. | |
 | A2 | Content normalizer converts each candidate into a canonical article object: title, author, source URL, site name, published date, reading time, image URL, summary, sanitized HTML, and source document ID. | |
-| A3 | Topic classifier groups canonical articles into 3-6 edition sections. MVP path: Codex reads the fetched article manifest and writes the section/order/intro metadata. Standalone path: CLI uses either deterministic tag/source grouping or an OpenAI/API categorization call. | |
+| A3 | Topic classifier groups canonical articles into 3-6 edition sections. MVP path: the host agent reads the fetched article manifest and writes the section/order/intro metadata. Standalone path: CLI uses either deterministic tag/source grouping or an OpenAI/API categorization call. | |
 | A4 | Edition composer creates a single edition model containing issue title, ISO week, article count, total reading time, intro bullets, ordered sections, and ordered articles. | |
 | A5 | EPUB builder renders the edition model into XHTML/CSS assets, `nav.xhtml`, package metadata, generated title-image cover, intro page, linked topic section TOC pages, article pages, and validates the EPUB before delivery. | |
 | A6 | Delivery sender emails the EPUB as an attachment to the configured Kindle address via SMTP/API credentials and records send status in the run log. | |
@@ -93,9 +93,9 @@ It is the narrowest version that preserves the real product idea: not "send arti
 | Reader queue tag | Select v1 candidates. Display name is `toKindle`; API key is `tokindle`. | Readwise Reader tag already applied by user; API key confirmed by live probe. |
 | Kindle delivery email | Destination for the generated weekly EPUB. Provided by user; store in local ignored config rather than docs/source. | Amazon Manage Your Content and Devices → Personal Document Settings. |
 | Approved sender email | Lets Amazon accept emails from the automation. Confirmed by user for the connected Gmail account. | Amazon Manage Your Content and Devices → Approved Personal Document E-mail List. |
-| MVP delivery sender | Lets Codex send the generated EPUB through the configured Gmail connector without setting up SMTP first. Confirmed sender: connected personal Gmail account. | Gmail connector in Codex. |
-| Standalone delivery sender | Lets the future unattended CLI send the EPUB attachment automatically without relying on Codex's Gmail connector. | Gmail app password, SMTP credentials, Gmail API OAuth, or a transactional email service. |
-| MVP categorization worker | Lets Codex classify fetched articles into sections, decide reading order, and draft the issue intro without requiring a separate OpenAI API key in the prototype. | Codex reads/writes local manifest files during the run. |
+| MVP delivery sender | Lets the host agent send the generated EPUB through an available Gmail tool/connector/MCP without setting up SMTP first. | Host-provided Gmail tool. |
+| Standalone delivery sender | Lets the future unattended CLI send the EPUB attachment automatically without relying on a host agent. | Gmail app password, SMTP credentials, Gmail API OAuth, or a transactional email service. |
+| MVP categorization worker | Lets the host agent classify fetched articles into sections, decide reading order, and draft the issue intro without requiring a separate OpenAI API key in the prototype. | Host agent reads/writes local manifest files during the run. |
 | Standalone categorization worker | Lets the future unattended CLI classify articles without a human/agent in the loop. | Deterministic tag/source grouping, OpenAI API, or another LLM provider. |
 | Processed marker convention | Prevents duplicates after successful delivery. Recommended v1: add `kindleProcessed` and remove `toKindle` only after fetching and preserving the document's existing tag list, because Reader API tag updates replace the full list. | Confirm during A1/A7 spike. |
 | Local config path | Stores non-secret settings such as tag names, edition title, output directory, and Kindle destination. | Project config file. |

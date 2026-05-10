@@ -7,7 +7,8 @@
     "build:mvp": "node scripts/build-weekly.mjs",
     "dry-run": "node scripts/build-weekly.mjs --dry-run",
     "mark:processed": "node scripts/mark-processed.mjs",
-    "show:config": "node scripts/show-config.mjs"
+    "show:config": "node scripts/show-config.mjs",
+    "validate": "node scripts/validate-epub.mjs"
   },
   "engines": {
     "node": ">=22"
