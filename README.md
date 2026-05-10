@@ -4,6 +4,16 @@ Build a weekly Kindle periodical from Readwise Reader articles tagged for Kindle
 
 ![Example Kindle Chronicles cover](assets/kindle-chronicles-ww19-2026-cover.png)
 
+## Current Sending Requirement
+
+The build pipeline is local, but MVP delivery currently depends on Codex with the
+Gmail plugin/connector enabled. Codex sends the generated EPUB attachment to the
+configured Kindle address.
+
+Standalone sending outside Codex is not implemented yet. The intended next step
+is an SMTP or Gmail API sender so the whole flow can run from cron, launchd, or
+another scheduler without Codex.
+
 ## MVP Flow
 
 1. Fetch Reader articles with `READWISE_QUEUE_TAG`.
@@ -45,7 +55,8 @@ For Codex-assisted curation, run `npm run dry-run`, let Codex edit the generated
 `edition.json`, then rebuild with `--from-edition`.
 
 `mark:processed` is dry-run by default. It only calls Readwise when `--apply` is
-present.
+present. Sending is currently performed by Codex's Gmail connector, not by an
+included SMTP script.
 
 ## Skill Packaging
 

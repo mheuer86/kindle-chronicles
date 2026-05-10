@@ -18,7 +18,8 @@ inputs, and processed-tag updates. The skill orchestrates the safe workflow.
   `KINDLE_EMAIL`, and `GMAIL_SENDER`.
 - `READWISE_QUEUE_TAG` should usually be `tokindle`, even if Reader displays
   the tag as `toKindle`.
-- Gmail connector must be available for MVP sending.
+- Gmail plugin/connector must be enabled in Codex for MVP sending.
+- Standalone SMTP/Gmail API sending outside Codex is future work.
 
 ## Build And Send Workflow
 
@@ -32,7 +33,7 @@ inputs, and processed-tag updates. The skill orchestrates the safe workflow.
    - `xmllint --noout <runDir>/epub-staging/OEBPS/content.opf`
    - `xmllint --noout <runDir>/epub-staging/OEBPS/nav.xhtml`
    - `xmllint --noout <runDir>/epub-staging/OEBPS/text/*.xhtml`
-5. Send the EPUB with the Gmail connector to `KINDLE_EMAIL`.
+5. Send the EPUB with the Codex Gmail connector to `KINDLE_EMAIL`.
 6. Report the Gmail message ID and do not mark Readwise processed yet.
 
 ## Processed Marking Workflow
