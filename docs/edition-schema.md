@@ -45,9 +45,17 @@ The builder expects each article to keep:
 - `readingMinutes`
 - `summary`
 - `tags`
+- `contentBlocks`
 - `paragraphs`
 
-Do not edit `paragraphs` unless fixing obvious extraction noise.
+`contentBlocks` is the preferred render source. It contains a safe subset of the
+Readwise article HTML: paragraphs, headings, quotes, lists, preformatted text,
+and image references. The EPUB builder downloads image references into the EPUB
+when building. `paragraphs` remains as plain-text fallback/searchable body text.
+
+Do not edit `contentBlocks` or `paragraphs` unless fixing obvious extraction
+noise. If an image should be removed, remove the whole image block rather than
+editing the remote URL.
 
 ## Curation Principles
 

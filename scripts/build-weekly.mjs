@@ -10,7 +10,21 @@ const projectRoot = path.resolve(__dirname, '..');
 const BLOCK_END_RE = /<\/(p|div|section|article|header|footer|blockquote|h[1-6]|ul|ol|pre)>/gi;
 const BREAK_RE = /<br\s*\/?>/gi;
 const SCRIPTY_RE = /<(script|style|noscript|iframe|svg|form|button)\b[^>]*>[\s\S]*?<\/\1>/gi;
+const READWISE_EMBED_RE = /<article\b[^>]*class=["'][^"']*\brw-embed\b[^"']*["'][^>]*>[\s\S]*?<\/article>/gi;
+const CONTENT_BLOCK_RE = /<(figure|picture|p|blockquote|ul|ol|pre|h[1-6])\b[^>]*>[\s\S]*?<\/\1>|<img\b[^>]*\/?>/gi;
+const IMG_TAG_RE = /<img\b[^>]*\/?>/gi;
+const FIGCAPTION_RE = /<figcaption\b[^>]*>([\s\S]*?)<\/figcaption>/i;
+const LI_RE = /<li\b[^>]*>([\s\S]*?)<\/li>/gi;
+const ATTR_RE = /\s([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 const TAG_RE = /<[^>]+>/g;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+const IMAGE_MEDIA_TYPES = new Map([
+  ['image/jpeg', { ext: 'jpg', mediaType: 'image/jpeg' }],
+  ['image/jpg', { ext: 'jpg', mediaType: 'image/jpeg' }],
+  ['image/png', { ext: 'png', mediaType: 'image/png' }],
+  ['image/gif', { ext: 'gif', mediaType: 'image/gif' }],
+]);
 
 const ENTITY_MAP = {
   amp: '&',
@@ -130,6 +144,187 @@ function htmlToParagraphs(html) {
     .filter(Boolean);
 }
 
+function parseAttributes(tag) {
+  const attributes = {};
+  for (const match of tag.matchAll(ATTR_RE)) {
+    const [, rawName, doubleQuoted, singleQuoted, unquoted] = match;
+    const value = doubleQuoted ?? singleQuoted ?? unquoted ?? '';
+    attributes[rawName.toLowerCase()] = decodeHtmlEntities(value);
+  }
+  return attributes;
+}
+
+function textFromHtml(html, { preserveLines = false } = {}) {
+  const text = decodeHtmlEntities(
+    (html || '')
+      .replace(SCRIPTY_RE, ' ')
+      .replace(IMG_TAG_RE, ' ')
+      .replace(BREAK_RE, '\n')
+      .replace(/<li\b[^>]*>/gi, '\n')
+      .replace(/<\/li>/gi, '\n')
+      .replace(TAG_RE, ' '),
+  );
+
+  if (preserveLines) {
+    return text
+      .split(/\n+/)
+      .map((line) => line.replace(/[ \t\r\f\v]+/g, ' ').trim())
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+function sourceFromSrcset(srcset) {
+  if (!srcset) return '';
+  const candidates = srcset
+    .split(',')
+    .map((candidate) => candidate.trim().split(/\s+/)[0])
+    .filter(Boolean);
+  return candidates.at(-1) || '';
+}
+
+function sourceFromDataAttrs(value) {
+  if (!value) return '';
+  try {
+    const data = JSON.parse(decodeHtmlEntities(value));
+    return data.src || data.srcNoWatermark || '';
+  } catch {
+    return '';
+  }
+}
+
+function absoluteHttpUrl(value, baseUrl) {
+  if (!value) return '';
+  try {
+    const url = baseUrl ? new URL(value, baseUrl) : new URL(value);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return url.toString();
+  } catch {
+    return '';
+  }
+}
+
+function imageFromTag(tag, baseUrl) {
+  const attributes = parseAttributes(tag);
+  const source = sourceFromDataAttrs(attributes['data-attrs'])
+    || attributes.src
+    || sourceFromSrcset(attributes.srcset);
+  const src = absoluteHttpUrl(source, baseUrl);
+  if (!src) return null;
+  return {
+    type: 'image',
+    src,
+    alt: attributes.alt || '',
+    caption: '',
+  };
+}
+
+function imagesFromHtml(html, baseUrl) {
+  return [...(html || '').matchAll(IMG_TAG_RE)]
+    .map((match) => imageFromTag(match[0], baseUrl))
+    .filter(Boolean);
+}
+
+function imageBlockFromFigure(html, baseUrl) {
+  const image = imagesFromHtml(html, baseUrl)[0];
+  if (!image) return null;
+  const captionMatch = html.match(FIGCAPTION_RE);
+  return {
+    ...image,
+    caption: captionMatch ? textFromHtml(captionMatch[1]) : image.caption,
+  };
+}
+
+function listBlockFromHtml(tagName, html) {
+  const items = [...html.matchAll(LI_RE)]
+    .map((match) => textFromHtml(match[1]))
+    .filter(Boolean);
+  if (items.length === 0) return null;
+  return {
+    type: 'list',
+    ordered: tagName === 'ol',
+    items,
+  };
+}
+
+function htmlToContentBlocks(html, baseUrl) {
+  const cleaned = (html || '')
+    .replace(SCRIPTY_RE, ' ')
+    .replace(READWISE_EMBED_RE, ' ');
+  const blocks = [];
+
+  for (const match of cleaned.matchAll(CONTENT_BLOCK_RE)) {
+    const raw = match[0];
+    const tagName = raw.match(/^<([a-z0-9]+)/i)?.[1].toLowerCase();
+    if (!tagName) continue;
+
+    if (tagName === 'figure' || tagName === 'picture') {
+      const image = imageBlockFromFigure(raw, baseUrl);
+      if (image) blocks.push(image);
+      continue;
+    }
+
+    if (tagName === 'img') {
+      const image = imageFromTag(raw, baseUrl);
+      if (image) blocks.push(image);
+      continue;
+    }
+
+    if (tagName === 'ul' || tagName === 'ol') {
+      const list = listBlockFromHtml(tagName, raw);
+      if (list) blocks.push(list);
+      continue;
+    }
+
+    if (tagName === 'blockquote') {
+      const text = textFromHtml(raw, { preserveLines: true });
+      if (text) blocks.push({ type: 'quote', text });
+      continue;
+    }
+
+    if (tagName === 'pre') {
+      const text = textFromHtml(raw, { preserveLines: true });
+      if (text) blocks.push({ type: 'pre', text });
+      continue;
+    }
+
+    if (/^h[1-6]$/.test(tagName)) {
+      const text = textFromHtml(raw);
+      const level = Math.min(3, Math.max(2, Number(tagName.slice(1))));
+      if (text) blocks.push({ type: 'heading', level, text });
+      continue;
+    }
+
+    const images = imagesFromHtml(raw, baseUrl);
+    const text = textFromHtml(raw);
+    if (text) blocks.push({ type: 'paragraph', text });
+    blocks.push(...images);
+  }
+
+  return blocks;
+}
+
+function paragraphsFromContentBlocks(blocks) {
+  return blocks.flatMap((block) => {
+    if (block.type === 'paragraph' || block.type === 'heading' || block.type === 'quote' || block.type === 'pre') {
+      return block.text ? [block.text] : [];
+    }
+    if (block.type === 'list') return block.items || [];
+    if (block.type === 'image' && block.caption) return [block.caption];
+    return [];
+  });
+}
+
+function withoutDuplicateTitle(blocks, title) {
+  if (blocks.length === 0) return blocks;
+  const first = blocks[0];
+  if (!['heading', 'paragraph'].includes(first.type)) return blocks;
+  if (first.text.trim().toLowerCase() !== String(title || '').trim().toLowerCase()) return blocks;
+  return blocks.slice(1);
+}
+
 function stripHtml(html) {
   return htmlToParagraphs(html).join(' ');
 }
@@ -142,7 +337,13 @@ function estimateMinutes(doc, paragraphs) {
 }
 
 function normalizeArticle(doc) {
-  const paragraphs = htmlToParagraphs(doc.html_content || '');
+  const contentBlocks = withoutDuplicateTitle(
+    htmlToContentBlocks(doc.html_content || '', doc.source_url || doc.url || ''),
+    doc.title,
+  );
+  const paragraphs = contentBlocks.length
+    ? paragraphsFromContentBlocks(contentBlocks)
+    : htmlToParagraphs(doc.html_content || '');
   return {
     id: doc.id,
     title: doc.title || 'Untitled Article',
@@ -158,6 +359,7 @@ function normalizeArticle(doc) {
     summary: doc.summary ? stripHtml(doc.summary) : '',
     wordCount: doc.word_count || null,
     readingMinutes: estimateMinutes(doc, paragraphs),
+    contentBlocks,
     paragraphs,
   };
 }
@@ -284,6 +486,46 @@ ${entries}
 `;
 }
 
+function renderContentBlock(block) {
+  if (block.type === 'heading') {
+    const tagName = block.level === 3 ? 'h3' : 'h2';
+    return `<${tagName}>${escapeXml(block.text)}</${tagName}>`;
+  }
+
+  if (block.type === 'paragraph') {
+    return `<p>${escapeXml(block.text)}</p>`;
+  }
+
+  if (block.type === 'quote') {
+    return `<blockquote>${escapeXml(block.text)}</blockquote>`;
+  }
+
+  if (block.type === 'pre') {
+    return `<pre>${escapeXml(block.text)}</pre>`;
+  }
+
+  if (block.type === 'list') {
+    const tagName = block.ordered ? 'ol' : 'ul';
+    const items = (block.items || [])
+      .map((item) => `<li>${escapeXml(item)}</li>`)
+      .join('');
+    return `<${tagName}>${items}</${tagName}>`;
+  }
+
+  if (block.type === 'image' && block.href) {
+    const caption = block.caption ? `\n      <figcaption>${escapeXml(block.caption)}</figcaption>` : '';
+    return `<figure class="article-image">
+      <img src="${escapeXml(block.href)}" alt="${escapeXml(block.alt || block.caption || 'Article image')}" />${caption}
+    </figure>`;
+  }
+
+  return '';
+}
+
+function renderContentBlocks(blocks) {
+  return blocks.map(renderContentBlock).filter(Boolean).join('\n    ');
+}
+
 function articleBody(article) {
   const meta = [
     article.author,
@@ -292,7 +534,10 @@ function articleBody(article) {
     `${article.readingMinutes} min`,
   ].filter(Boolean).join(' · ');
 
-  const paragraphs = article.paragraphs.length
+  const content = Array.isArray(article.contentBlocks) && article.contentBlocks.length
+    ? renderContentBlocks(article.contentBlocks)
+    : '';
+  const paragraphs = Array.isArray(article.paragraphs) && article.paragraphs.length
     ? article.paragraphs
     : ['Readwise returned no readable article body for this item.'];
 
@@ -304,7 +549,7 @@ function articleBody(article) {
       ${article.sourceUrl ? `<p class="source"><a href="${escapeXml(article.sourceUrl)}">Original source</a></p>` : ''}
       ${article.summary ? `<blockquote>${escapeXml(article.summary)}</blockquote>` : ''}
     </header>
-    ${paragraphs.map((paragraph) => `<p>${escapeXml(paragraph)}</p>`).join('\n    ')}
+    ${content || paragraphs.map((paragraph) => `<p>${escapeXml(paragraph)}</p>`).join('\n    ')}
   </article>`;
 }
 
@@ -370,6 +615,99 @@ function renderCoverPng(edition, imageDir) {
     '--minutes', String(args.totalMinutes),
   ], { cwd: projectRoot, stdio: 'ignore' });
   return coverPath;
+}
+
+function imageMediaInfo(contentType, imageUrl) {
+  const mimeType = String(contentType || '').split(';')[0].trim().toLowerCase();
+  if (IMAGE_MEDIA_TYPES.has(mimeType)) return IMAGE_MEDIA_TYPES.get(mimeType);
+  if (mimeType.startsWith('image/')) return null;
+
+  try {
+    const ext = path.extname(new URL(imageUrl).pathname).toLowerCase().replace(/^\./, '');
+    if (ext === 'jpg' || ext === 'jpeg') return IMAGE_MEDIA_TYPES.get('image/jpeg');
+    if (ext === 'png') return IMAGE_MEDIA_TYPES.get('image/png');
+    if (ext === 'gif') return IMAGE_MEDIA_TYPES.get('image/gif');
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+async function downloadImageAsset(src, imageDir, imageCache, imageManifest) {
+  if (imageCache.has(src)) return imageCache.get(src);
+
+  let response;
+  try {
+    response = await fetch(src, {
+      headers: {
+        Accept: 'image/jpeg,image/png,image/gif,*/*;q=0.5',
+      },
+    });
+  } catch (error) {
+    console.warn(`Skipping image fetch failure: ${src} (${error.message})`);
+    imageCache.set(src, null);
+    return null;
+  }
+
+  if (!response.ok) {
+    console.warn(`Skipping image fetch failure: ${src} (${response.status})`);
+    imageCache.set(src, null);
+    return null;
+  }
+
+  const contentLength = Number(response.headers.get('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > MAX_IMAGE_BYTES) {
+    console.warn(`Skipping oversized image: ${src}`);
+    imageCache.set(src, null);
+    return null;
+  }
+
+  const mediaInfo = imageMediaInfo(response.headers.get('content-type'), src);
+  if (!mediaInfo) {
+    console.warn(`Skipping unsupported image type: ${src}`);
+    imageCache.set(src, null);
+    return null;
+  }
+
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length > MAX_IMAGE_BYTES) {
+    console.warn(`Skipping oversized image: ${src}`);
+    imageCache.set(src, null);
+    return null;
+  }
+
+  const hash = crypto.createHash('sha1').update(src).digest('hex').slice(0, 12);
+  const fileName = `article-${hash}.${mediaInfo.ext}`;
+  const href = `images/${fileName}`;
+  const asset = {
+    id: `image-${hash}`,
+    href,
+    bodyHref: `../${href}`,
+    mediaType: mediaInfo.mediaType,
+  };
+
+  await fs.writeFile(path.join(imageDir, fileName), bytes);
+  imageManifest.push(asset);
+  imageCache.set(src, asset);
+  return asset;
+}
+
+async function prepareArticleImages(article, imageDir, imageCache, imageManifest) {
+  if (!Array.isArray(article.contentBlocks) || article.contentBlocks.length === 0) return article;
+
+  const contentBlocks = [];
+  for (const block of article.contentBlocks) {
+    if (block.type !== 'image') {
+      contentBlocks.push(block);
+      continue;
+    }
+
+    const asset = await downloadImageAsset(block.src, imageDir, imageCache, imageManifest);
+    if (asset) contentBlocks.push({ ...block, href: asset.bodyHref });
+  }
+
+  return { ...article, contentBlocks };
 }
 
 function css() {
@@ -468,6 +806,29 @@ a {
   margin: 1.5em 0;
   padding-left: 1em;
 }
+
+.article-image {
+  margin: 1.5em 0;
+  page-break-inside: avoid;
+  text-align: center;
+}
+
+.article-image img {
+  display: block;
+  height: auto;
+  margin: 0 auto;
+  max-width: 100%;
+}
+
+.article-image figcaption {
+  color: #555;
+  font-size: 0.85em;
+  margin-top: 0.4em;
+}
+
+.article pre {
+  white-space: pre-wrap;
+}
 `;
 }
 
@@ -483,6 +844,8 @@ async function buildEpub(edition, runDir) {
   const textDir = path.join(oebps, 'text');
   const epubPath = path.join(runDir, `kindle-chronicles-${slug(edition.issueLabel)}.epub`);
   const spineItems = [];
+  const imageCache = new Map();
+  const imageManifest = [];
 
   await fs.rm(staging, { recursive: true, force: true });
   await fs.mkdir(imageDir, { recursive: true });
@@ -553,8 +916,9 @@ async function buildEpub(edition, runDir) {
       const article = section.articles[articleIndex];
       const itemId = `article-${sectionIndex + 1}-${articleIndex + 1}`;
       const href = articleHref(sectionIndex, articleIndex, article);
+      const preparedArticle = await prepareArticleImages(article, imageDir, imageCache, imageManifest);
       spineItems.push({ id: itemId, href, navTitle: article.title });
-      await writeFileEnsured(path.join(oebps, href), xhtmlDocument(article.title, articleBody(article)));
+      await writeFileEnsured(path.join(oebps, href), xhtmlDocument(article.title, articleBody(preparedArticle)));
     }
   }
 
@@ -564,6 +928,7 @@ async function buildEpub(edition, runDir) {
     '<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav" />',
     '<item id="css" href="styles.css" media-type="text/css" />',
     '<item id="cover-image" href="images/cover.png" media-type="image/png" properties="cover-image" />',
+    ...imageManifest.map((image) => `<item id="${escapeXml(image.id)}" href="${escapeXml(image.href)}" media-type="${escapeXml(image.mediaType)}" />`),
     ...spineItems.map((item) => `<item id="${escapeXml(item.id)}" href="${escapeXml(item.href)}" media-type="application/xhtml+xml" />`),
   ].join('\n    ');
 

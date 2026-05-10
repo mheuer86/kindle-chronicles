@@ -25,7 +25,9 @@ inputs, and processed-tag updates. The skill orchestrates the safe workflow.
 
 1. **Config:** Run `npm run show:config`; it masks emails and confirms required config.
 2. **Build:** Run `npm run build:mvp`. It prints JSON containing `runDir`, `epubPath`,
-   `articleCount`, `totalMinutes`, and `sections`.
+   `articleCount`, `totalMinutes`, and `sections`. Article images are included when
+   Readwise returns them in `html_content`; unsupported or oversized images are skipped
+   with a warning rather than failing the whole issue.
 3. **Validate:** Run `npm run validate -- --run <runDir>`.
 4. **Send:** If a Gmail tool is available, send `epubPath` to `KINDLE_EMAIL`. If no
    mail tool is available, stop and give the user `epubPath`.
@@ -53,6 +55,7 @@ For agent-assisted categorization:
 1. Run `npm run dry-run`.
 2. Edit the generated `<runDir>/edition.json` sections, article order, and intro.
    Follow [docs/edition-schema.md](docs/edition-schema.md).
+   Keep article `contentBlocks` intact unless correcting extraction noise.
 3. Rebuild with `npm run build:mvp -- --from-edition <runDir>/edition.json`.
 4. Continue with validation and sending.
 

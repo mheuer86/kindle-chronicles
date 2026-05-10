@@ -17,9 +17,9 @@ another scheduler without an agent session.
 ## MVP Flow
 
 1. Fetch Reader articles with `READWISE_QUEUE_TAG`.
-2. Normalize article metadata and readable text.
+2. Normalize article metadata, readable text, and Kindle-safe content blocks.
 3. Group articles into simple sections.
-4. Build a reflowable EPUB with a generated title-image cover, intro, global TOC, linked section TOCs, and article pages.
+4. Build a reflowable EPUB with a generated title-image cover, intro, global TOC, linked section TOCs, article pages, and downloaded article images when Readwise HTML exposes them.
 5. Send the EPUB to Kindle via a host-provided Gmail tool/connector/MCP.
 
 ## Local Config
