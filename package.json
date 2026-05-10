@@ -1,0 +1,15 @@
+{
+  "name": "kindle-chronicles",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:mvp": "node scripts/build-weekly.mjs",
+    "dry-run": "node scripts/build-weekly.mjs --dry-run",
+    "mark:processed": "node scripts/mark-processed.mjs",
+    "show:config": "node scripts/show-config.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
