@@ -2,6 +2,8 @@
 
 Build a weekly Kindle periodical from Readwise Reader articles tagged for Kindle.
 
+![Example Kindle Chronicles cover](assets/kindle-chronicles-ww19-2026-cover.png)
+
 ## MVP Flow
 
 1. Fetch Reader articles with `READWISE_QUEUE_TAG`.
